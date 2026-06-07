@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FDG PET Lesion Activity Calculator</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+    margin: 0; padding: 20px; min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .container {
+    background: white; border-radius: 14px; padding: 32px;
+    max-width: 720px; width: 100%;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+  }
+  h1 { color: #2c3e50; margin: 0 0 6px 0; font-size: 1.6rem; }
+  .subtitle { color: #7f8c8d; margin-bottom: 24px; font-size: 0.95rem; }
+  .studies { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 600px) { .studies { grid-template-columns: 1fr; } }
+  .study {
+    background: #f8f9fb; padding: 20px; border-radius: 10px;
+    border: 1px solid #e1e5eb;
+  }
+  .study.prior { border-left: 4px solid #95a5a6; }
+  .study.current { border-left: 4px solid #3498db; }
+  .study h2 { margin: 0 0 14px 0; font-size: 1.05rem; color: #34495e; }
+  label { display: block; font-size: 0.85rem; color: #555; margin: 10px 0 4px; }
+  input[type="number"] {
+    width: 100%; padding: 10px 12px; font-size: 1rem;
+    border: 1px solid #cfd6df; border-radius: 6px; background: white;
+  }
+  input[type="number"]:focus { outline: none; border-color: #3498db; box-shadow: 0 0 0 3px rgba(52,152,219,0.15); }
+  .buttons { display: flex; gap: 10px; margin-top: 20px; }
+  button {
+    flex: 1; padding: 12px; font-size: 1rem; font-weight: 600;
+    border: none; border-radius: 8px; cursor: pointer;
+    transition: transform 0.05s, box-shadow 0.2s;
+  }
+  button:active { transform: translateY(1px); }
+  .btn-calc { background: #3498db; color: white; }
+  .btn-calc:hover { background: #2980b9; }
+  .btn-reset { background: #ecf0f1; color: #34495e; }
+  .btn-reset:hover { background: #dde3e6; }
+  .result {
+    margin-top: 24px; padding: 20px; border-radius: 10px;
+    background: #f8f9fb; border: 1px solid #e1e5eb;
+    display: none;
+  }
+  .result.show { display: block; }
+  .result h3 { margin: 0 0 12px 0; color: #2c3e50; }
+  .metric-row {
+    display: flex; justify-content: space-between;
+    padding: 6px 0; border-bottom: 1px dashed #e1e5eb;
+    font-size: 0.95rem;
+  }
+  .metric-row:last-of-type { border-bottom: none; }
+  .metric-label { color: #555; }
+  .metric-val { font-weight: 600; color: #2c3e50; font-variant-numeric: tabular-nums; }
+  .verdict {
+    margin-top: 14px; padding: 14px; border-radius: 8px;
+    font-size: 1.1rem; font-weight: 600; text-align: center;
+  }
+  .verdict.increase { background: #fde2e2; color: #c0392b; border: 1px solid #f5b7b1; }
+  .verdict.decrease { background: #d4f1d4; color: #1e8449; border: 1px solid #a9dfbf; }
+  .verdict.stable   { background: #fff4d6; color: #b7791f; border: 1px solid #f9e0a3; }
+  .error { color: #c0392b; margin-top: 10px; font-size: 0.9rem; }
+  .footer { margin-top: 20px; font-size: 0.78rem; color: #95a5a6; text-align: center; }
+  .threshold-note { font-size: 0.85rem; color: #7f8c8d; margin-top: 8px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🩻 FDG PET Lesion Activity Calculator</h1>
+  <p class="subtitle">Compares lesion SUVmax / hepatic SUVmean ratios between prior and current PET studies. Uses ±30% as the response threshold (PERCIST-style).</p>
+
+  <div class="studies">
+    <div class="study prior">
+      <h2>Prior Study</h2>
+      <label for="priorLesion">Lesion SUVmax</label>
+      <input type="number" id="priorLesion" step="0.01" min="0" placeholder="e.g. 8.4">
+      <label for="priorLiver">Hepatic SUVmean</label>
+      <input type="number" id="priorLiver" step="0.01" min="0" placeholder="e.g. 2.1">
+    </div>
+    <div class="study current">
+      <h2>Current Study</h2>
+      <label for="currLesion">Lesion SUVmax</label>
+      <input type="number" id="currLesion" step="0.01" min="0" placeholder="e.g. 5.6">
+      <label for="currLiver">Hepatic SUVmean</label>
+      <input type="number" id="currLiver" step="0.01" min="0" placeholder="e.g. 2.0">
+    </div>
+  </div>
+
+  <div class="buttons">
+    <button class="btn-calc" onclick="calculate()">Calculate</button>
+    <button class="btn-reset" onclick="reset()">Reset</button>
+  </div>
+  <div id="error" class="error"></div>
+
+  <div id="result" class="result">
+    <h3>Results</h3>
+    <div class="metric-row"><span class="metric-label">Prior ratio (Lesion / Liver):</span><span class="metric-val" id="priorRatio">—</span></div>
+    <div class="metric-row"><span class="metric-label">Current ratio (Lesion / Liver):</span><span class="metric-val" id="currRatio">—</span></div>
+    <div class="metric-row"><span class="metric-label">Absolute change:</span><span class="metric-val" id="absChange">—</span></div>
+    <div class="metric-row"><span class="metric-label">Percentage change:</span><span class="metric-val" id="pctChange">—</span></div>
+    <div id="verdict" class="verdict"></div>
+    <div class="threshold-note">Threshold: ±30% change in lesion-to-liver SUV ratio</div>
+  </div>
+
+  <p class="footer">For research / educational use. Not a substitute for clinical judgment.</p>
+</div>
+
+<script>
+function calculate() {
+  const pL = parseFloat(document.getElementById('priorLesion').value);
+  const pH = parseFloat(document.getElementById('priorLiver').value);
+  const cL = parseFloat(document.getElementById('currLesion').value);
+  const cH = parseFloat(document.getElementById('currLiver').value);
+  const err = document.getElementById('error');
+  const res = document.getElementById('result');
+  err.textContent = '';
+
+  if ([pL, pH, cL, cH].some(v => isNaN(v) || v < 0)) {
+    err.textContent = 'Please enter valid non-negative numbers in all four fields.';
+    res.classList.remove('show'); return;
+  }
+  if (pH === 0 || cH === 0) {
+    err.textContent = 'Hepatic SUVmean cannot be zero.';
+    res.classList.remove('show'); return;
+  }
+
+  const priorRatio = pL / pH;
+  const currRatio  = cL / cH;
+  const absChange  = currRatio - priorRatio;
+  const pctChange  = (absChange / priorRatio) * 100;
+
+  document.getElementById('priorRatio').textContent = priorRatio.toFixed(3);
+  document.getElementById('currRatio').textContent  = currRatio.toFixed(3);
+  document.getElementById('absChange').textContent  = (absChange >= 0 ? '+' : '') + absChange.toFixed(3);
+  document.getElementById('pctChange').textContent  = (pctChange >= 0 ? '+' : '') + pctChange.toFixed(1) + '%';
+
+  const v = document.getElementById('verdict');
+  v.classList.remove('increase','decrease','stable');
+  if (pctChange > 30) {
+    v.classList.add('increase');
+    v.textContent = '🔺 INCREASE  ( > +30% )';
+  } else if (pctChange < -30) {
+    v.classList.add('decrease');
+    v.textContent = '🔻 DECREASE  ( < -30% )';
+  } else {
+    v.classList.add('stable');
+    v.textContent = '➖ STABLE  ( within ±30% )';
+  }
+  res.classList.add('show');
+}
+function reset() {
+  ['priorLesion','priorLiver','currLesion','currLiver'].forEach(id => document.getElementById(id).value='');
+  document.getElementById('result').classList.remove('show');
+  document.getElementById('error').textContent='';
+}
+</script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v833ccba57c9e4d2798f2e76cebdd09a11778172276447" integrity="sha512-57MDmcccJXYtNnH+ZiBwzC4jb2rvgVCEokYN+L/nLlmO8rfYT/gIpW2A569iJ/3b+0UEasghjuZH/ma3wIs/EQ==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
